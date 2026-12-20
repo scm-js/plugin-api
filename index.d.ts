@@ -1882,21 +1882,33 @@ export interface PlacementOptions {
 }
 export type PlacementProblem = "terrain" | "collision";
 /**
- * A data set's own placement rule (a plugin's `palette.addPlacementRule`): asked after the built-in checks for every
- * placement they let through, with the same options, so it follows Check terrain / Check collision like they do. It
- * answers the problem and its words ("it goes on open sea only"), or null when the unit may stand there. Rules see
- * a unit type of their own only if they choose to; one that answers for every type should keep to its own ids.
+ * What a placement rule of a plugin's own (`palette.addPlacementRule`) is asked about: one unit type at one spot.
+ * A rule is asked about every placement the built-in checks let through, of any unit type (the game's own and the
+ * Start Location included) and whether Check terrain and Check collision are on or not, so it answers for its own
+ * types only and follows `options` itself.
  */
 export interface PlacementRuleContext {
+	/** The open map, as the editor holds it. Read it; never change it. */
 	scenario: Scenario;
+	/** The map's tileset, or null when there are no tileset graphics to ask. Read it; never change it. */
 	tileset: Tileset | null;
+	/** The Units palette's placement options. Return null when the check the rule follows is off. */
 	options: PlacementOptions;
+	/** The unit type, a units.dat id. */
 	unitId: number;
+	/** Where the unit's centre would be, in pixels from the map's left edge. */
 	x: number;
+	/** And from its top edge. */
 	y: number;
 	/** Unit indices that do not count as blockers (the units being moved). */
 	ignore?: ReadonlySet<number>;
 }
+/**
+ * A placement rule: null when the unit may stand there, or the refusal. `problem` is the check the refusal counts
+ * under, which the status bar names as the one to untick; `reason` ends "Can't place Terran Marine here: …" ("it goes
+ * on open sea only"); `blocker` is the index of a unit in the way, which the ghost outlines. A rule can only refuse,
+ * and one that throws counts as having no objection.
+ */
 export type PlacementRule = (ctx: PlacementRuleContext) => {
 	problem: PlacementProblem;
 	reason: string;
@@ -5734,14 +5746,22 @@ export interface PaletteApi {
 	setPlacementOptions(patch: Partial<PlacementOptions>): void;
 	/**
 	 * Add a placement rule of the plugin's own, asked after the built-in checks wherever the editor checks a unit's
-	 * placement (the Units palette and its ghost, paste and moves, `placeUnit`'s `canPlaceUnit`, `query.placement`).
-	 * It gets the placement options, so it can follow Check terrain / Check collision. Removed by the returned function
-	 * or when the plugin is turned off.
+	 * placement (the Units palette's ghost and its click, a move, Auto-place Start Locations, `canPlaceUnit`,
+	 * `query.placement`). A rule can only refuse: it is asked about a spot the built-in checks let through, and returns
+	 * null when it has no objection; one that throws counts as having none. It is asked whether Check terrain and Check
+	 * collision are on or not, and gets the placement options so that it can follow them. `placeUnit`, `addUnits` and
+	 * a paste make no checks, so no rule is asked there. Removed by the returned function or when the plugin is turned off.
 	 *
 	 * @example
-	 * // A data set's ships only on open water.
-	 * api.palette.addPlacementRule(({ unitId, x, y, options }) =>
-	 *   options.checkTerrain && SHIPS.has(unitId) && !onWater(x, y) ? { problem: "terrain", reason: "it goes on water only" } : null);
+	 * // Wraiths (unit type 8) over water only: an air unit, which the built-in terrain check lets stand anywhere.
+	 * api.palette.addPlacementRule(({ unitId, x, y, options }) => {
+	 *   if (unitId !== 8 || !options.checkTerrain) return null;
+	 *   const water = api.terrain.types().find((type) => type.name === "Water");
+	 *   if (!water) return null;
+	 *   const t = api.consts.tile;
+	 *   const under = api.terrain.terrainAt(Math.floor(x / t), Math.floor(y / t));
+	 *   return under === water.id ? null : { problem: "terrain", reason: "it goes on water only" };
+	 * });
 	 */
 	addPlacementRule(rule: PlacementRule): () => void;
 	/** The Doodads palette's rules: place anywhere, snap to grid. */
