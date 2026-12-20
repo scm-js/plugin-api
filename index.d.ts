@@ -1881,6 +1881,27 @@ export interface PlacementOptions {
 	snapToGrid: boolean;
 }
 export type PlacementProblem = "terrain" | "collision";
+/**
+ * A data set's own placement rule (a plugin's `palette.addPlacementRule`): asked after the built-in checks for every
+ * placement they let through, with the same options, so it follows Check terrain / Check collision like they do. It
+ * answers the problem and its words ("it goes on open sea only"), or null when the unit may stand there. Rules see
+ * a unit type of their own only if they choose to; one that answers for every type should keep to its own ids.
+ */
+export interface PlacementRuleContext {
+	scenario: Scenario;
+	tileset: Tileset | null;
+	options: PlacementOptions;
+	unitId: number;
+	x: number;
+	y: number;
+	/** Unit indices that do not count as blockers (the units being moved). */
+	ignore?: ReadonlySet<number>;
+}
+export type PlacementRule = (ctx: PlacementRuleContext) => {
+	problem: PlacementProblem;
+	reason: string;
+	blocker?: number;
+} | null;
 export interface PlacementVerdict {
 	problem: PlacementProblem | null;
 	/** The unit in the way, for collision problems. */
@@ -5711,6 +5732,18 @@ export interface PaletteApi {
 	/** The Units palette's placement checks and snapping — what `placeUnit`, `canPlaceUnit` and `query.placement` apply, and whether an edit removes stranded units. */
 	placementOptions(): PlacementOptions;
 	setPlacementOptions(patch: Partial<PlacementOptions>): void;
+	/**
+	 * Add a placement rule of the plugin's own, asked after the built-in checks wherever the editor checks a unit's
+	 * placement (the Units palette and its ghost, paste and moves, `placeUnit`'s `canPlaceUnit`, `query.placement`).
+	 * It gets the placement options, so it can follow Check terrain / Check collision. Removed by the returned function
+	 * or when the plugin is turned off.
+	 *
+	 * @example
+	 * // A data set's ships only on open water.
+	 * api.palette.addPlacementRule(({ unitId, x, y, options }) =>
+	 *   options.checkTerrain && SHIPS.has(unitId) && !onWater(x, y) ? { problem: "terrain", reason: "it goes on water only" } : null);
+	 */
+	addPlacementRule(rule: PlacementRule): () => void;
 	/** The Doodads palette's rules: place anywhere, snap to grid. */
 	doodadPlacement(): DoodadPlacementOptions;
 	setDoodadPlacement(patch: Partial<DoodadPlacementOptions>): void;
@@ -5719,6 +5752,15 @@ export interface PaletteApi {
 	setLocationSnap(step: 0 | 8 | 16 | 32 | 64): void;
 	/** Every unit type, grouped the way the Units palette lists them. */
 	unitGroups(): UnitGroup[];
+	/**
+	 * Group the data set's own unit types (past the game's 228) in the Units palette and the unit lists, in place of the
+	 * default grouping by StarEdit race bits (which lists the types of a data set's own races as Neutral). Only types the
+	 * data set has are listed; an empty group is left out. Removed by the returned function or when the plugin is turned off.
+	 *
+	 * @example
+	 * api.palette.setDataSetGroups([{ race: "neutral", label: "Race A Units", units: [233, 235] }, { race: "neutral", label: "Race B Units", units: [234, 236] }]);
+	 */
+	setDataSetGroups(groups: UnitGroup[]): () => void;
 	unitName(unitId: number): string;
 	unitSize(unitId: number): UnitSize;
 	/** What the Sprites palette lists, by group; empty until the unit tables are loaded. */
